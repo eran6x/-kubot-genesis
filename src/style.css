@@ -200,3 +200,165 @@ a:focus-visible {outline:3px solid #ffba66;outline-offset:-3px}
 .terminal .manifest {padding:.3rem;border:0}
 @media(max-width:950px){.layout{grid-template-columns:1fr}}
 @media(max-width:480px){header{flex-wrap:wrap}.map-labels span{font-size:.58rem}}
+
+/* Keep kubectl output in a slim terminal strip and preserve each command line. */
+details.terminal {
+  margin: 0.45rem 0;
+  padding: 0.45rem 0.75rem;
+  background: #030803;
+  color: #92f99d;
+  border: 1px solid #45664a;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+details.terminal summary { font-weight: 700; }
+details.terminal > pre {
+  white-space: pre;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-height: 2.2rem;
+  scrollbar-color: #47784a #030803;
+}
+details.terminal > .terminal-events { display: none; }
+.stage { position: relative; }
+.map-event {
+  border: 1px solid #ff6c60;
+  position: absolute;
+  z-index: 1;
+  top: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: .65rem 1rem;
+  max-width: 80%;
+  border-radius: .25rem;
+  background: rgb(30 10 8 / 86%);
+  color: #ffd7d2;
+  box-shadow: 0 2px 14px rgb(0 0 0 / 25%);
+  font: 600 .95rem ui-monospace, monospace;
+  pointer-events: none;
+  animation: fade-notice .35s ease-out;
+}
+.map-event.success {
+  border-color:#8aff9b;
+  background:rgb(5 32 12 / 76%);
+  color:#b9ffc0;
+}
+.map-event.error {
+  border-color:#ff7269;
+  background:rgb(45 9 8 / 88%);
+  color:#ffd4cf;
+  box-shadow:0 2px 16px rgb(80 0 0 / 38%);
+}
+@keyframes fade-notice { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .map-event { animation: none; }
+}
+
+details.terminal { width: auto; min-width: 0; }
+.terminal-lines {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: .35rem .25rem;
+  scrollbar-color: #47784a #030803;
+}
+.terminal-record {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: baseline;
+  gap: .7rem;
+  white-space: nowrap;
+}
+.terminal-command,
+.terminal-output {
+  display: inline-block;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+.terminal-command { color: #92f99d; }
+.terminal-output { color: #b4d6b6; }
+.terminal-lines {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .3rem;
+}
+.terminal-record {
+  width: max-content;
+  max-width: none;
+}
+.verbose-feed {
+  position:absolute;z-index:2;left:.8rem;bottom:.8rem;width:min(29rem,52%);
+  max-height:42%;overflow:auto;padding:.65rem .8rem;
+  color:#a6f5ac;background:rgb(0 12 4 / 76%);
+  border:1px solid rgb(126 239 141 / 75%);
+  box-shadow:0 3px 12px #0008;
+  font: .72rem/1.35 ui-monospace,Menlo,monospace;
+  pointer-events:none;
+}
+.verbose-feed strong {display:block;margin-bottom:.35rem;color:#d4ffd5;letter-spacing:.08em}
+.verbose-feed div {display:flex;gap:.5rem;justify-content:space-between;white-space:nowrap;overflow:hidden}
+.verbose-feed code,.verbose-feed span,.verbose-feed small {overflow:hidden;text-overflow:ellipsis}
+.verbose-feed .narration {color:#d4d6b4;white-space:normal;margin-top:.2rem}
+.setting-toggle {padding:.65rem;background:#1d3023;border:1px solid #75a676;color:#d4ffd5}
+.terminal-panels {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:.55rem;
+  margin:.45rem 0;
+}
+.terminal-panels .terminal {
+  min-width:0;
+  margin:0;
+  padding:.55rem .7rem;
+  overflow:hidden;
+  background:#030803;
+  color:#92f99d;
+  border:1px solid #45664a;
+  font-family:ui-monospace,Menlo,Consolas,monospace;
+}
+.terminal-panels .terminal h3 {
+  margin:0 0 .4rem;
+  color:#92f99d;
+  font:bold .85rem ui-monospace,Menlo,Consolas,monospace;
+}
+.terminal-panels .terminal-lines {
+  max-height:7rem;
+  overflow:auto;
+  align-items:flex-start;
+}
+.terminal-panels .terminal-events {
+  display:block;
+  max-height:4.5rem;
+  overflow:auto;
+  white-space:pre;
+  font-size:.68rem;
+  color:#a9cbaa;
+}
+.manifest-terminal pre {
+  max-height:12rem;
+  overflow:auto;
+  white-space:pre;
+  color:#a9d9ad;
+  background:#030803;
+  font-size:.7rem;
+}
+.manifest-empty {color:#78917a;font-size:.8rem}
+@media(max-width:700px) {
+  .terminal-panels {grid-template-columns:1fr}
+}
+.terminal-error .terminal-command,.terminal-error .terminal-output {color:#ff9188}
+header {position:relative;justify-content:flex-end;min-height:3.3rem}
+header h1 {position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}
+.top-tools {margin-left:auto}
+.mission-brief {position:static;width:auto;margin:.7rem 0;background:#252b29;box-shadow:none}
+.paper button {background:#233d2c;color:#e5ffe8;border:2px solid #86cf94;box-shadow:inset 0 -2px #14271a;font-weight:700}
+.paper button:hover {background:#315b3e;color:#fff}
+.allocatable-list {display:grid;gap:.3rem;padding:.55rem .7rem;background:#18241e;border-top:1px solid #677e63;font: .78rem ui-monospace,Menlo,monospace;color:#d6e8d2}
+.allocatable-list strong {color:#a8dfa7;letter-spacing:.06em}
+.allocatable-list span {overflow-wrap:anywhere}
+.allocatable-list b {color:#f0c68d}
+.map-labels .refinery-label {background:#243329ed;color:#d9f2bd;border-color:#d7c78d}
+.map-event.goal {border-color:#72baff;background:rgb(8 33 67 / 86%);color:#d4eaff;box-shadow:0 2px 16px rgb(0 38 92 / 35%)}

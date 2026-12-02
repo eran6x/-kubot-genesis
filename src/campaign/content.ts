@@ -7,8 +7,9 @@ export const terrain = [
 ]
 export const equipment = { cpuMillis: 200, memoryMi: 64 }
 export const platform = {
-  cost: 150,
-  delay: 3,
+  cost: 100,
+  podCost: 20,
+  delay: 10,
   capacity: { cpuMillis: 600, memoryMi: 192 },
 }
 export const missions = [

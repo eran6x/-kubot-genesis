@@ -215,6 +215,7 @@ export function createSimulation(input: Setup) {
         )
         state.replicaSets.push(rs)
         record(meta, 'ReplicaSetCreated')
+        state.history.push({tick:state.tick, command:'kubectl apply -f rs.yaml', stdout:'replicaset.apps/'+meta.name+' created'})
       }
       if (rs.spec.replicas !== deployment.spec.replicas) {
         rs.spec.replicas = deployment.spec.replicas
@@ -355,9 +356,19 @@ export function createSimulation(input: Setup) {
     pod.status.conditions[0].status = 'True'
     record(pod.metadata, 'ReadinessRecovered')
   }
+  function spendCredits(amount: number) {
+    if (!Number.isInteger(amount) || amount < 0 || amount > state.credits) throw Error('Insufficient credits')
+    state.credits -= amount
+  }
+  function setCredits(amount: number) {
+    if (!Number.isInteger(amount) || amount < 0) throw Error('Invalid credit balance')
+    state.credits = amount
+  }
   return {
     apply,
     advance,
+    spendCredits,
+    setCredits,
     installNode,
     loseNode,
     probeFault,

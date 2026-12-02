@@ -30,3 +30,16 @@ The M1 subset supports one namespace, one container per Pod, integer millicore a
 Added `src/sim/contracts.ts` for input validation, resource shapes and command formatting, and `tests/scenario/simulation.test.ts` for gate coverage. Updated the feature log.
 
 Verification passed: `npm test` (7 tests, including byte-identical replay and whole-snapshot rejection checks), `npm run lint`, `npm run build` (includes strict typecheck) and `npm run test:e2e` (1 Chrome shell smoke test). The existing Phaser bundle-size warning persists. Next milestone after review is M2, playable construction and the tactile panel.
+
+
+## Economy adjustment
+
+Reduced platform construction from 150 to 100 CR. Player-created bare Pods and Deployment replicas cost 20 CR each. Scaling or template configuration charges only newly desired replicas, blueprint application charges each replica, and scale-down/deletion does not refund credits. Mission allowances reset with each chapter. Failed affordability checks happen before mutation. Verified with 16 Vitest tests, strict typecheck, lint and production build.
+
+## Interface clarity follow-up
+
+Moved the TOUR / mission instruction panel into normal document flow above the map, so it no longer overlays the canvas or header. Increased contrast on the Wake report's Resume inspection button. Added a HUD node-capacity reference showing CPU and memory requests used against each node's allocatable totals, plus pod occupancy/capacity on map labels. Added a distinct refinery factory sprite and map label from the first refinery mission onward.
+
+Files changed: `src/main.tsx`, `src/style.css`, and `src/game/MarsScene.ts`.
+
+Verification passed: `npm run typecheck`, `npm run lint`, `npm test` (17 tests), and `npm run build`. Build reports existing Zod annotation and large Phaser chunk warnings. Browser visual verification was not run.

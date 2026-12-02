@@ -66,7 +66,7 @@ it('completes five tours through public commands, including growth and automatic
       replicas: 2,
     },
   })
-  ticks(g, 8)
+  ticks(g, 11)
   start(g)
   ticks(g, 60)
   expect(g.snapshot().recovered).toBe(true)
@@ -79,7 +79,7 @@ it('completes five tours through public commands, including growth and automatic
   expect(() =>
     g.dispatch({ type: 'applyBlueprint', name: 'standard', target: 'miners' }),
   ).toThrow()
-  ticks(g, 8)
+  ticks(g, 11)
   start(g)
   ticks(g, 90)
   expect(g.snapshot().lake).toBe(1)
@@ -97,7 +97,7 @@ it('completes five tours through public commands, including growth and automatic
     },
   })
   g.dispatch({ type: 'service', target: 'sentinels' })
-  ticks(g, 9)
+  ticks(g, 11)
   start(g)
   ticks(g, 25)
   expect(g.snapshot().endpoints).toHaveLength(1)
@@ -117,7 +117,7 @@ it('completes five tours through public commands, including growth and automatic
     })
   g.dispatch({ type: 'build', tile: 'ice' })
   g.dispatch({ type: 'hpa', target: 'sentinels' })
-  ticks(g, 8)
+  ticks(g, 11)
   start(g)
   ticks(g, 180)
   expect(g.snapshot().phase).toBe('won')
@@ -140,13 +140,13 @@ it('completes five tours through public commands, including growth and automatic
   expect(() => g.dispatch({ type: 'advance' })).toThrow()
 })
 
-it('undoes a construction purchase and delays construction for three ticks', () => {
+it('undoes a construction purchase and shows construction progress for ten ticks', () => {
   const game = campaign()
   const before = game.snapshot()
   game.dispatch({ type: 'build', tile: 'east' })
-  ticks(game, 2)
+  ticks(game, 9)
   expect(game.snapshot().cluster.nodes).toHaveLength(1)
-  expect(game.snapshot().allowance).toBe(350)
+  expect(game.snapshot().allowance).toBe(400)
   expect(restore(game.undoDesign()).snapshot()).toEqual(before)
   ticks(game, 1)
   expect(game.snapshot().cluster.nodes).toHaveLength(2)
@@ -193,10 +193,32 @@ it('keeps credits nonnegative when a fourth site is unaffordable', () => {
   const game = campaign()
   for (const tile of ['east', 'ridge', 'ice'])
     game.dispatch({ type: 'build', tile })
-  expect(game.snapshot().allowance).toBe(50)
+  for(const name of ['extra','extra-two','extra-three','extra-four','extra-five','extra-six']) game.dispatch({type:'work',command:{...scout,name}})
+  expect(game.snapshot().allowance).toBe(80)
   const before = game.snapshot()
-  expect(() => game.dispatch({ type: 'build', tile: 'crater-rim' })).toThrow(
-    /allowance/,
-  )
+  expect(() => game.dispatch({ type: 'build', tile: 'crater-rim' })).toThrow(/allowance/)
+  expect(game.snapshot()).toEqual(before)
+})
+
+it('charges twenty credits for each Pod and Deployment replica atomically',()=>{
+  const game=campaign()
+  first(game)
+  game.dispatch({type:'work',command:{...scout,type:'createDeployment',name:'crew',replicas:2}})
+  expect(game.snapshot().allowance).toBe(460)
+  game.dispatch({type:'work',command:{type:'scaleDeployment',name:'crew',replicas:3}})
+  expect(game.snapshot().allowance).toBe(440)
+  const before=game.snapshot()
+  expect(()=>game.dispatch({type:'work',command:{type:'scaleDeployment',name:'crew',replicas:100}})).toThrow(/credits/)
+  expect(game.snapshot()).toEqual(before)
+})
+
+it('rejects a miner launch when all site capacity is occupied without mutating the colony',()=>{
+  const game=campaign()
+  game.dispatch({type:'work',command:scout})
+  game.dispatch({type:'work',command:{...scout,name:'miner-two'}})
+  game.dispatch({type:'work',command:{...scout,name:'miner-three'}})
+  ticks(game,5)
+  const before=game.snapshot()
+  expect(()=>game.dispatch({type:'work',command:{...scout,name:'miner-four'}})).toThrow(/No available site capacity/)
   expect(game.snapshot()).toEqual(before)
 })

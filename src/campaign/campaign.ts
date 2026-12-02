@@ -77,11 +77,12 @@ export function campaign(seed = 42, difficulty = 1, difficultMission = 0) {
     lake: 0,
     news: headlines[0],
     ledger: [] as string[],
-    buildings: [] as { tile: string; due: number }[],
+    buildings: [] as { tile: string; started: number; due: number }[],
     milestones: [] as number[],
     blueprints: [] as { name: string; command: Create; service: boolean }[],
     declarations: [] as Create[],
     messages: [] as string[],
+    alertedSite: '', alertUntil: 0,
     manifest: '',
     checkpoint: -1,
   }
@@ -120,11 +121,23 @@ export function campaign(seed = 42, difficulty = 1, difficultMission = 0) {
     state.water = state.mission >= 2 ? Math.max(0,state.throughput - state.demand) : 0
     return cluster
   }
+  function hasCapacity(cluster: ReturnType<typeof sim.snapshot>, request: {cpuMillis:number;memoryMi:number}) {
+    return cluster.nodes.some(node => {
+      if(node.status.conditions[0].status!=='True') return false
+      const placed=cluster.pods.filter(p=>p.spec.nodeName===node.metadata.name).reduce((usage,p)=>{
+        usage.cpu+=parseInt(p.spec.containers[0].resources.requests.cpu)
+        usage.memory+=parseInt(p.spec.containers[0].resources.requests.memory)
+        return usage
+      },{cpu:0,memory:0})
+      return placed.cpu+request.cpuMillis<=parseInt(node.status.allocatable.cpu) &&
+        placed.memory+request.memoryMi<=parseInt(node.status.allocatable.memory)
+    })
+  }
   function check(cluster = observe()) {
     const mission = missions[state.mission]
     const blockers: string[] = []
     if (state.throughput < mission.demand)
-      blockers.push('Output below ' + mission.demand + ' units per tick')
+      blockers.push('Production is ' + state.throughput + ' units per second. This mission requires ' + mission.demand + ' units per second.')
     if (state.mission >= 2 && !state.endpoints.length)
       blockers.push('Refinery needs ready Service endpoints')
     if (
@@ -200,6 +213,8 @@ export function campaign(seed = 42, difficulty = 1, difficultMission = 0) {
           } else {
             sim.apply({ type: 'deletePod', name: p.metadata.name })
             state.messages.push('Robot breakdown · ' + p.metadata.name)
+            state.alertedSite = p.spec.nodeName ?? ''
+            state.alertUntil = cluster.tick + 10
           }
         }
       }
@@ -313,6 +328,7 @@ export function campaign(seed = 42, difficulty = 1, difficultMission = 0) {
         state.year = missions[state.mission].year
         state.phase = 'design'
         state.allowance = rules.allowance
+        sim.setCredits(state.allowance)
         state.stable = 0
         state.demand = missions[state.mission].demand
         state.news = headlines[state.mission]
@@ -360,9 +376,11 @@ export function campaign(seed = 42, difficulty = 1, difficultMission = 0) {
             fail('Choose an empty building site')
           if (state.allowance < platform.cost)
             fail('Insufficient construction allowance')
+          sim.spendCredits(platform.cost)
           state.allowance -= platform.cost
           state.buildings.push({
             tile: a.tile,
+            started: cluster.tick,
             due: cluster.tick + platform.delay,
           })
           state.messages.push('Construction started · ' + a.tile)
@@ -391,8 +409,19 @@ export function campaign(seed = 42, difficulty = 1, difficultMission = 0) {
             )
           if (c.type === 'scaleDeployment' && c.name === state.autoscaler)
             fail('HPA owns the replica target')
+          const currentReplicas = cluster.deployments.find((d) => d.metadata.name === c.name)?.spec.replicas ?? 0
+          const podCount = c.type === 'createPod' ? 1
+            : c.type === 'createDeployment' ? c.replicas
+            : c.type === 'configureDeployment' ? Math.max(0,c.replicas-currentReplicas)
+            : c.type === 'scaleDeployment' ? Math.max(0,c.replicas-currentReplicas)
+            : 0
+          if (c.type === 'createPod' && !hasCapacity(cluster,c.requests))
+            fail('No available site capacity. Build another site before deploying a miner.')
+          const cost = podCount * platform.podCost
+          if (state.allowance < cost) fail('Insufficient credits for Pods')
           const result = sim.apply(c)
           if (!result.ok) throw Error(result.stderr)
+          if (cost) { sim.spendCredits(cost); state.allowance -= cost }
           if (result.stdin) state.manifest = result.stdin
           if (c.type === 'createDeployment') state.declarations.push(c)
           if (c.type === 'configureDeployment') {
@@ -484,8 +513,12 @@ export function campaign(seed = 42, difficulty = 1, difficultMission = 0) {
           const bp = state.blueprints.find((b) => b.name === a.name)
           if (!bp || state.mission < 2) throw Error('Blueprint unavailable')
           const c = { ...bp.command, name: a.target }
+          const cost = c.replicas * platform.podCost
+          if (state.allowance < cost) fail('Insufficient credits for Pods')
           const result = sim.apply(c)
           if (!result.ok) throw Error(result.stderr)
+          sim.spendCredits(cost)
+          state.allowance -= cost
           state.declarations.push(c)
           state.manifest = result.stdin ?? ''
           if (bp.service) state.route = a.target
@@ -521,7 +554,7 @@ export function campaign(seed = 42, difficulty = 1, difficultMission = 0) {
     snapshot: () => {
       const cluster = observe()
       const readiness = check(cluster)
-      return { ...structuredClone(state), cluster, readiness }
+      return { ...structuredClone(state), alertedSite: state.alertUntil >= cluster.tick ? state.alertedSite : '', cluster, readiness }
     },
     save: (): Archive => ({ version: 1, seed, actions: structuredClone(log) }),
     checkpoint: () => ({

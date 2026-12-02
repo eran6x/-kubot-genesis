@@ -22,16 +22,20 @@ function MapView({
   view,
   select,
   tile,
+  selectedTile,
 }: {
   view: View
   select: (uid: string) => void
   tile: (id: string) => void
+  selectedTile: string
 }) {
   const mount = useRef<HTMLDivElement>(null)
   const current = useRef(view)
+  const selected = useRef(selectedTile)
   useEffect(() => {
     current.current = view
-  }, [view])
+    selected.current = selectedTile
+  }, [view, selectedTile])
   useEffect(() => {
     const game = new Phaser.Game({
       type: Phaser.CANVAS,
@@ -41,7 +45,7 @@ function MapView({
       pixelArt: true,
       banner: false,
       audio: { noAudio: true },
-      scene: new MarsScene(() => current.current, select, tile),
+      scene: new MarsScene(() => current.current, select, tile, () => selected.current),
     })
     return () => game.destroy(true)
   }, [select, tile])
@@ -80,11 +84,15 @@ function App() {
   const game = useRef(initial)
   const [v, render] = useState(() => initial.snapshot())
   const [hud, setHud] = useState(true)
+  const [verbose, setVerbose] = useState(localStorage.getItem('kubot-verbose') === 'true')
   const [help, setHelp] = useState(localStorage.getItem('kubot-help') !== 'off')
   const [speed, setSpeed] = useState(1)
   const [risk, setRisk] = useState(false)
   const [arrival, setArrival] = useState('')
   const [notice, setNotice] = useState('')
+  const [commandErrors, setCommandErrors] = useState<string[]>([])
+  const noticeTimer = useRef<number | undefined>(undefined)
+  const previousReadiness = useRef(false)
   const [hintLevel, setHintLevel] = useState(0)
   const [crew, setCrew] = useState('miners')
   const [replicas, setReplicas] = useState(2)
@@ -165,13 +173,26 @@ function App() {
       best: records,
     }
   }
+  function showCanvasNotice(message: string) {
+    setNotice(message)
+    if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
+    noticeTimer.current = window.setTimeout(() => setNotice(''), 10000)
+  }
+  useEffect(() => () => { if (noticeTimer.current) window.clearTimeout(noticeTimer.current) }, [])
   function update(a: Action) {
     try {
       const before = game.current.snapshot().phase
       game.current.dispatch(a)
       const next = game.current.snapshot()
       render(next)
+      const readyNow = next.readiness.blockers.length === 0 && next.stable >= rules.stability
+      if (readyNow && !previousReadiness.current && next.phase === 'design') showCanvasNotice('Baseline met · trial ready to start')
+      if (next.phase === 'won' && before !== 'won') showCanvasNotice('Mission goal achieved · ' + mission.title)
+      previousReadiness.current = readyNow
       if (a.type !== 'tick') setNotice('')
+      if (a.type === 'build') audio.current?.construction()
+      if (a.type === 'work' && a.command.type === 'createPod') audio.current?.delivery()
+      if (a.type === 'start') showCanvasNotice('Trial started · ' + missions[next.mission].title)
       if (
         !main.current &&
         ((next.phase === 'won' && before !== 'won') || a.type === 'advance')
@@ -192,7 +213,9 @@ function App() {
         setCrew(next.mission === 3 ? 'sentinels' : next.route || 'miners')
       }
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : String(e))
+      const message = e instanceof Error ? e.message : String(e)
+      setNotice(message)
+      setCommandErrors(items => [...items, message].slice(-8))
     }
   }
   const onTick = useRef(() => {})
@@ -305,13 +328,60 @@ function App() {
       )}
       <div className={"layout"+(expanded?" expanded":"")}>
         <section>
+          <article className="mission-brief">
+            <small>
+              TOUR {v.mission + 1} / 5 · {v.phase.toUpperCase()}
+              {replay ? ' · REPLAY' : ''}
+            </small>
+            <h2>{mission.title}</h2>
+            <p>{mission.goal}</p>
+            <label>
+              Clock{' '}
+              <select value={speed} onChange={(e) => setSpeed(+e.target.value)}>
+                {[0, 1, 4, 12].map((s) => (
+                  <option key={s} value={s}>{s ? s + '×' : 'Paused'}</option>
+                ))}
+              </select>
+            </label>
+            <button onClick={() => update({ type: 'tick', count: 1 })} disabled={speed !== 0 || !active}>Step one second</button>
+            <button aria-expanded={help} onClick={() => { setHelp(!help); localStorage.setItem('kubot-help', help ? 'off' : 'on') }}>Field manual</button>
+            {help && <div className="paper">
+              <strong>K4 / Operator manual</strong>
+              {selected && <p>{selected.kind === 'Pod'
+                ? 'Pod panel · inspect ownerReferences to find the controller. A scheduled Pod still needs time to start.'
+                : selected.kind === 'Node'
+                  ? 'Platform panel · allocatable is the total capacity available to workloads. The scheduler checks both CPU and memory requests.'
+                  : 'Controller panel · spec.replicas is desired. status.readyReplicas counts actual ready workers.'}</p>}
+              <p>{mission.hint}</p>
+              <p>{[
+                'Deploy the miner. Inspect its manifest, delete it and deploy it again. Start the trial when ready.',
+                'Create a Deployment with two replicas. If a Pod stays Pending, build a platform or delete the scout to free capacity.',
+                'Choose an existing crew and connect the refinery. Save its declaration to the library to reuse it under another name.',
+                'Build spare capacity. Create a new crew with probes, then switch the refinery to it. Scale the old crew down if necessary.',
+                'Select the refinery crew, enable HPA, and build platforms before starting the storm trial.',
+              ][v.mission]}</p>
+            </div>}
+            <button onClick={() => setHintLevel((n) => (n + 1) % 4)}>{hintLevel === 3 ? 'Close K4 hint' : 'Ask K4 for a hint'}</button>
+            {hintLevel > 0 && <p role="note">{hintLevel === 1
+              ? 'K4 · Current output ' + v.throughput + ' against demand ' + v.demand + '.'
+              : hintLevel === 2
+                ? 'K4 · ' + (v.readiness.blockers[0] ?? v.readiness.warnings[0] ?? 'The baseline is stable.')
+                : 'K4 · ' + mission.hint}</p>}
+          </article>
           <div className="stage">
-          <MapView view={v} select={setInspect} tile={setTile} />
+          {verbose && hud && <div className="verbose-feed" aria-label="Live event feed">
+            <strong>LIVE CLUSTER FEED</strong>
+            {v.cluster.history.slice(-4).map((item,i)=><div key={'cmd'+i}><code>$ {item.command}</code><span>{item.stdout}</span></div>)}
+            {v.cluster.events.slice(-6).map((item,i)=><div key={item.uid+item.tick+i}><span>{item.tick}s · {item.reason}</span><small>{item.uid}</small></div>)}
+            {v.messages.slice(-3).map((item,i)=><div className="narration" key={'msg'+i}>{item}</div>)}
+          </div>}
+          <MapView view={v} select={setInspect} tile={setTile} selectedTile={tile} />
+          {notice && <div className={"map-event "+(notice.startsWith("Baseline met") ? "goal" : notice.startsWith("Mission goal achieved") ? "success" : "error")} role="status">{notice}</div>}
           {hud && <div className="map-labels" aria-hidden="true">{v.cluster.nodes.map(n=>{
             const site=terrain.find(t=>t.id===n.metadata.name)!
             const pods=v.cluster.pods.filter(p=>p.spec.nodeName===site.id)
-            return <span key={site.id} style={{left:(100*site.x/width)+'%',top:(100*(site.y-10)/height)+'%'}}>{site.id} · {n.status.conditions[0].status==='True'?pods.filter(p=>p.status.containerStatuses[0].ready).length+' ready':'offline'}</span>
-          })}</div>}
+            return <span key={site.id} style={{left:(100*site.x/width)+'%',top:(100*(site.y-10)/height)+'%'}}>{site.id} · {n.status.conditions[0].status==='True'?`${pods.length}/${Math.floor(parseInt(n.status.allocatable.cpu)/equipment.cpuMillis)} pods`:'offline'}{site.id==='landing'?' · only site available':''}</span>
+          })}{v.mission>=2 && <span className="refinery-label" style={{left:(100*146/width)+'%',top:(100*48/height)+'%'}}>Refinery</span>}</div>}
           <button className="expand" aria-pressed={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?'Restore map size':'Expand map'}</button>
           </div><div id="hud" hidden={!hud}>
           <aside>
@@ -332,106 +402,49 @@ function App() {
               <span role="img" aria-label="Water">💧</span> Water / tick <b>{v.water}</b>
             </span>
           </div>
+          <div className="allocatable-list" aria-label="Node allocatable capacity">
+            <strong>ALLOCATABLE · used / total</strong>
+            {v.cluster.nodes.map(node => {
+              const pods = v.cluster.pods.filter(p => p.spec.nodeName === node.metadata.name)
+              const cpuUsed = pods.reduce((sum,p) => sum + parseInt(p.spec.containers[0].resources.requests.cpu),0)
+              const memoryUsed = pods.reduce((sum,p) => sum + parseInt(p.spec.containers[0].resources.requests.memory),0)
+              return <span key={node.metadata.uid}><b>{node.metadata.name}</b> CPU {cpuUsed}/{node.status.allocatable.cpu} · Memory {memoryUsed}/{node.status.allocatable.memory}</span>
+            })}
           </div>
-                <details open className="terminal">
-        <summary>Command frame and events</summary>
-        <pre>
-          {v.cluster.history
-            .slice(-8)
-            .map((h) => '$ ' + h.command + '\n' + h.stdout)
-            .join('\n')}
-        </pre>
-        {v.manifest && <details className="manifest"><summary>Latest manifest</summary><pre>{v.manifest}</pre></details>}
-        <p>{v.messages.slice(-6).join(' · ')}</p>
-        <pre>
-          {v.cluster.events
-            .slice(-8)
-            .map((e) => e.tick + 's  ' + e.reason + '  ' + e.uid)
-            .join('\n')}
-        </pre>
-      </details>
-          <article>
-            <small>
-              TOUR {v.mission + 1} / 5 · {v.phase.toUpperCase()}
-              {replay ? ' · REPLAY' : ''}
-            </small>
-            <h2>{mission.title}</h2>
-            <p>{mission.goal}</p>
-            <label>
-              Clock{' '}
-              <select value={speed} onChange={(e) => setSpeed(+e.target.value)}>
-                {[0, 1, 4, 12].map((s) => (
-                  <option key={s} value={s}>
-                    {s ? s + '×' : 'Paused'}
-                  </option>
+          </div>
+          <div className="terminal-panels">
+            <section className="terminal command-terminal" aria-label="Command frame">
+              <h3>Command frame</h3>
+              <div className="terminal-lines" aria-label="Recent commands">
+                {v.cluster.history.slice(-8).map((record, index) => (
+                  <div className="terminal-record" key={record.tick + '-' + index}>
+                    <code className="terminal-command">$ {record.command}</code>
+                    <code className="terminal-output">{record.stdout}</code>
+                  </div>
                 ))}
-              </select>
-            </label>
-            <button
-              onClick={() => update({ type: 'tick', count: 1 })}
-              disabled={speed !== 0 || !active}
-            >
-              Step one second
-            </button>
-            <button
-              aria-expanded={help}
-              onClick={() => {
-                setHelp(!help)
-                localStorage.setItem('kubot-help', help ? 'off' : 'on')
-              }}
-            >
-              Field manual
-            </button>
-            {help && (
-              <div className="paper">
-                <strong>K4 / Operator manual</strong>
-                {selected && (
-                  <p>
-                    {selected.kind === 'Pod'
-                      ? 'Pod panel · inspect ownerReferences to find the controller. A scheduled Pod still needs time to start.'
-                      : selected.kind === 'Node'
-                        ? 'Platform panel · allocatable is the total capacity available to workloads. The scheduler checks both CPU and memory requests.'
-                        : 'Controller panel · spec.replicas is desired. status.readyReplicas counts actual ready workers.'}
-                  </p>
+                {commandErrors.map((message,index)=><div className="terminal-record terminal-error" key={'error-'+index}><code className="terminal-command">kubectl · error</code><code className="terminal-output">{message}</code></div>)}
+                {selected?.kind === 'ReplicaSet' && (
+                  <div className="terminal-record">
+                    <code className="terminal-command">$ kubectl get rs</code>
+                    <code className="terminal-output">{selected.metadata.name} · {selected.status.readyReplicas}/{selected.spec.replicas} ready</code>
+                  </div>
                 )}
-                <p>{mission.hint}</p>
-                <p>
-                  {
-                    [
-                      'Deploy the miner. Inspect its manifest, delete it and deploy it again. Start the trial when ready.',
-                      'Create a Deployment with two replicas. If a Pod stays Pending, build a platform or delete the scout to free capacity.',
-                      'Choose an existing crew and connect the refinery. Save its declaration to the library to reuse it under another name.',
-                      'Build spare capacity. Create a new crew with probes, then switch the refinery to it. Scale the old crew down if necessary.',
-                      'Select the refinery crew, enable HPA, and build platforms before starting the storm trial.',
-                    ][v.mission]
-                  }
-                </p>
               </div>
-            )}
-            <button onClick={() => setHintLevel((n) => (n + 1) % 4)}>
-              {hintLevel === 3 ? 'Close K4 hint' : 'Ask K4 for a hint'}
-            </button>
-            {hintLevel > 0 && (
-              <p role="note">
-                {hintLevel === 1
-                  ? 'K4 · Current output ' +
-                    v.throughput +
-                    ' against demand ' +
-                    v.demand +
-                    '.'
-                  : hintLevel === 2
-                    ? 'K4 · ' +
-                      (v.readiness.blockers[0] ??
-                        v.readiness.warnings[0] ??
-                        'The baseline is stable.')
-                    : 'K4 · ' + mission.hint}
-              </p>
-            )}
-          </article>
+              <pre className="terminal-events">
+                {v.cluster.events.slice(-8).map((e) => e.tick + 's  ' + e.reason + '  ' + e.uid).join('\n')}
+              </pre>
+            </section>
+            <section className="terminal manifest-terminal" aria-label="Latest manifest">
+              <h3>Latest manifest</h3>
+              {v.manifest
+                ? <pre>{v.manifest}</pre>
+                : <p className="manifest-empty">No manifest yet</p>}
+            </section>
+          </div>
           <article>
             <h3>Readiness review</h3>
             <p>
-              {v.readiness.blockers.join(' · ') || 'Baseline met'} · Stable{' '}
+              {v.readiness.blockers.join(' · ') || 'Baseline met — required output is sustained'} · Stable{' '}
               {v.stable}/{rules.stability}s
             </p>
             {v.phase === 'design' && v.readiness.warnings.length > 0 && (
@@ -793,6 +806,8 @@ function App() {
         </div>
       </section>}
       {screen==='Settings' && <section className="utility"><h2>Settings</h2>
+        <label className="setting-toggle"><input type="checkbox" checked={verbose} onChange={e=>{setVerbose(e.target.checked);localStorage.setItem('kubot-verbose',String(e.target.checked))}} /> Verbose play mode</label>
+        <p>Show recent kubectl commands, cluster events and K4 messages over the map while playing.</p>
         <button
           aria-pressed={sound}
           onClick={() => {
